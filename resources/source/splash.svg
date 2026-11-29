@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2732" height="2732" viewBox="0 0 2732 2732" fill="none">
+  <defs>
+    <radialGradient id="splash-bg" cx="50%" cy="46%" r="55%">
+      <stop offset="0%" stop-color="#1B4F66"/>
+      <stop offset="65%" stop-color="#133B4D"/>
+      <stop offset="100%" stop-color="#0E2B38"/>
+    </radialGradient>
+    <clipPath id="splash-emblem-clip">
+      <rect x="1146" y="1066" width="440" height="440" rx="108"/>
+    </clipPath>
+    <linearGradient id="splash-sky" x1="1366" y1="1066" x2="1366" y2="1320" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#226B8A"/>
+      <stop offset="100%" stop-color="#16465B"/>
+    </linearGradient>
+    <linearGradient id="splash-hill" x1="1170" y1="1260" x2="1560" y2="1440" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9EB06C"/>
+      <stop offset="100%" stop-color="#798A4B"/>
+    </linearGradient>
+    <linearGradient id="splash-sea" x1="1146" y1="1370" x2="1586" y2="1506" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2FA4D1"/>
+      <stop offset="100%" stop-color="#17779E"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="2732" height="2732" fill="url(#splash-bg)"/>
+
+  <!-- Centered LocalBox emblem (sized conservatively for safe CENTER_CROP on all screens) -->
+  <rect x="1136" y="1056" width="460" height="460" rx="118" fill="#F5EFE6" fill-opacity="0.14"/>
+  <g clip-path="url(#splash-emblem-clip)">
+    <rect x="1146" y="1066" width="440" height="440" fill="url(#splash-sky)"/>
+    <path d="M1136 1350 C1210 1262, 1290 1246, 1368 1298 C1436 1344, 1500 1236, 1596 1320 L1596 1516 L1136 1516 Z" fill="url(#splash-hill)"/>
+    <path d="M1313 1378 C1342 1350, 1368 1332, 1396 1304" stroke="#F5EFE6" stroke-width="13" stroke-linecap="round" stroke-opacity="0.72"/>
+    <path d="M1136 1402 C1224 1366, 1304 1424, 1392 1390 C1468 1360, 1532 1390, 1596 1372 L1596 1516 L1136 1516 Z" fill="url(#splash-sea)"/>
+    <path d="M1366 1116 C1318.8 1116 1280 1154.8 1280 1202 C1280 1253 1344 1315 1360.8 1330.8 C1363.8 1333.5 1368.2 1333.5 1371.2 1330.8 C1388 1315 1452 1253 1452 1202 C1452 1154.8 1413.2 1116 1366 1116 Z" fill="#F5EFE6"/>
+    <circle cx="1366" cy="1200" r="35" fill="#133B4D"/>
+    <circle cx="1366" cy="1200" r="14" fill="#E3A031"/>
+  </g>
+  <rect x="1146" y="1066" width="440" height="440" rx="108" stroke="#F5EFE6" stroke-width="8" stroke-opacity="0.88"/>
+
+  <!-- Subtle accent dots representing the LocalBox modules -->
+  <circle cx="1326" cy="1588" r="11" fill="#8A9A5B"/>
+  <circle cx="1366" cy="1588" r="11" fill="#2FA4D1"/>
+  <circle cx="1406" cy="1588" r="11" fill="#E3A031"/>
+</svg>

@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <radialGradient id="lb-bg-grad" cx="50%" cy="42%" r="68%">
+      <stop offset="0%" stop-color="#1E556E"/>
+      <stop offset="65%" stop-color="#133B4D"/>
+      <stop offset="100%" stop-color="#0D2835"/>
+    </radialGradient>
+    <clipPath id="emblem-clip">
+      <rect x="232" y="232" width="560" height="560" rx="136"/>
+    </clipPath>
+    <linearGradient id="sky-grad" x1="512" y1="232" x2="512" y2="560" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#226B8A"/>
+      <stop offset="100%" stop-color="#16465B"/>
+    </linearGradient>
+    <linearGradient id="hill-grad" x1="260" y1="490" x2="760" y2="710" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9EB06C"/>
+      <stop offset="100%" stop-color="#798A4B"/>
+    </linearGradient>
+    <linearGradient id="sea-grad" x1="232" y1="620" x2="792" y2="792" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2FA4D1"/>
+      <stop offset="100%" stop-color="#17779E"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1024" height="1024" fill="url(#lb-bg-grad)"/>
+  <rect x="222" y="222" width="580" height="580" rx="146" fill="#F5EFE6" fill-opacity="0.14"/>
+
+  <g clip-path="url(#emblem-clip)">
+    <rect x="232" y="232" width="560" height="560" fill="url(#sky-grad)"/>
+    <path d="M218 594 C312 482, 414 462, 514 528 C600 586, 682 448, 806 554 L806 804 L218 804 Z" fill="url(#hill-grad)"/>
+    <path d="M444 628 C482 594, 514 570, 550 536" stroke="#F5EFE6" stroke-width="16" stroke-linecap="round" stroke-opacity="0.72"/>
+    <path d="M218 658 C330 612, 434 686, 546 642 C642 604, 722 642, 806 620 L806 804 L218 804 Z" fill="url(#sea-grad)"/>
+    <path d="M232 706 C352 668, 458 724, 580 692 C668 668, 736 686, 792 674" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round" stroke-opacity="0.32"/>
+    <path d="M512 296 C451.8 296 403 344.8 403 405 C403 470 484 548 505.5 568 C509.2 571.5 514.8 571.5 518.5 568 C540 548 621 470 621 405 C621 344.8 572.2 296 512 296 Z" fill="#F5EFE6"/>
+    <circle cx="512" cy="403" r="44" fill="#133B4D"/>
+    <circle cx="512" cy="403" r="18" fill="#E3A031"/>
+  </g>
+
+  <rect x="232" y="232" width="560" height="560" rx="136" stroke="#F5EFE6" stroke-width="9" stroke-opacity="0.88"/>
+</svg>

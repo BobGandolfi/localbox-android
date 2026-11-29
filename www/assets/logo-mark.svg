@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none" role="img" aria-label="LocalBox">
+  <rect x="6" y="6" width="108" height="108" rx="28" fill="#133B4D"/>
+  <!-- Stylized coastal hills + wave horizon -->
+  <path d="M22 72C34 52 46 46 60 56C72 64 84 44 98 62V82C98 88.6274 92.6274 94 86 94H34C27.3726 94 22 88.6274 22 82V72Z" fill="#8A9A5B"/>
+  <path d="M22 77C35 71 48 82 62 76C75 70 86 74 98 71V83C98 89.0751 93.0751 94 87 94H33C26.9249 94 22 89.0751 22 83V77Z" fill="#1B7FA7"/>
+  <!-- Compass pin / sun dot -->
+  <circle cx="60" cy="39" r="14" fill="#F5EFE6"/>
+  <circle cx="60" cy="39" r="6" fill="#133B4D"/>
+  <path d="M60 53L54 63H66L60 53Z" fill="#F5EFE6"/>
+</svg>

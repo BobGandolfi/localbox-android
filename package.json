@@ -1,0 +1,28 @@
+{
+  "name": "localbox-android",
+  "version": "1.0.0",
+  "private": true,
+  "description": "App Android installabile (APK) per l'ecosistema LocalBox Baie del Levante (Sentieri, InfoPoint, futuro Hub).",
+  "scripts": {
+    "check": "node scripts/check-syntax.mjs",
+    "assets:render": "node scripts/generate-assets.mjs",
+    "assets": "npm run assets:render && npx capacitor-assets generate --android --assetPath resources && node scripts/fix-adaptive-icons.mjs",
+    "copy": "npx cap copy android",
+    "sync": "npx cap sync android",
+    "open:android": "npx cap open android",
+    "apk:debug": "npm run sync && cd android && ./gradlew assembleDebug",
+    "apk:release": "npm run sync && cd android && ./gradlew assembleRelease",
+    "build:apk": "npm run apk:debug"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/splash-screen": "^8.0.2",
+    "@capacitor/status-bar": "^8.0.4"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^8.6.3"
+  }
+}
