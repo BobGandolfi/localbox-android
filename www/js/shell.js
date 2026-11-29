@@ -87,19 +87,67 @@
     return null;
   }
 
-  function getModuleByUrl(rawUrl) {
+  function isBobGandolfiHost(host) {
+    return host === 'bobgandolfi.com' || host.slice(-15) === '.bobgandolfi.com';
+  }
+
+  /**
+   * Risolve un URL interno LocalBox o un vecchio percorso/redirect bobgandolfi.com
+   * nel corrispondente modulo abilitato e nell'URL normalizzato con ?lang=.
+   */
+  function resolveModuleTarget(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== 'string') {
+      return null;
+    }
+
+    var parsed;
     try {
-      var parsed = new URL(rawUrl);
-      var host = parsed.hostname.toLowerCase();
-      for (var i = 0; i < enabledModules.length; i++) {
-        var modHost = new URL(enabledModules[i].baseUrl).hostname.toLowerCase();
-        if (host === modHost) {
-          return enabledModules[i];
-        }
-      }
+      parsed = new URL(rawUrl);
     } catch (_err) {
       return null;
     }
+
+    var host = parsed.hostname.toLowerCase();
+    var urlLang = normalizeLang(parsed.searchParams.get('lang')) || state.lang;
+
+    for (var i = 0; i < enabledModules.length; i++) {
+      var modHost = new URL(enabledModules[i].baseUrl).hostname.toLowerCase();
+      if (host === modHost) {
+        return {
+          module: enabledModules[i],
+          lang: urlLang,
+          url: parsed.toString()
+        };
+      }
+    }
+
+    if (isBobGandolfiHost(host)) {
+      var combined = (parsed.pathname + ' ' + parsed.search).toLowerCase();
+      var mappedModuleId = null;
+
+      if (
+        combined.indexOf('infopoint') !== -1 ||
+        combined.indexOf('proloco') !== -1 ||
+        combined.indexOf('pro-loco') !== -1 ||
+        combined.indexOf('eventi') !== -1
+      ) {
+        mappedModuleId = 'infopoint';
+      } else if (combined.indexOf('sentieri') !== -1 || combined.indexOf('trails') !== -1) {
+        mappedModuleId = 'sentieri';
+      } else if (combined.indexOf('hub') !== -1) {
+        mappedModuleId = 'hub';
+      }
+
+      var mappedMod = mappedModuleId ? getModuleById(mappedModuleId) : null;
+      if (mappedMod) {
+        return {
+          module: mappedMod,
+          lang: urlLang,
+          url: buildModuleUrl(mappedMod, urlLang)
+        };
+      }
+    }
+
     return null;
   }
 
@@ -131,14 +179,35 @@
     return target.toString();
   }
 
-  function notifyNativeActiveHost(mod) {
+  function notifyNativeActiveState(mod) {
     var host = getModuleHost(mod);
-    if (global.LocalBoxNative && typeof global.LocalBoxNative.setActiveHost === 'function') {
-      try {
+    if (!global.LocalBoxNative) {
+      return;
+    }
+    try {
+      if (typeof global.LocalBoxNative.setActiveState === 'function') {
+        global.LocalBoxNative.setActiveState(host, state.lang);
+      } else if (typeof global.LocalBoxNative.setActiveHost === 'function') {
         global.LocalBoxNative.setActiveHost(host);
-      } catch (_err) {
-        // Ignora fuori dal contesto Android WebView.
       }
+    } catch (_err) {
+      // Ignora fuori dal contesto Android WebView.
+    }
+  }
+
+  function prepareNativeModuleLoad(mod) {
+    var host = getModuleHost(mod);
+    if (!global.LocalBoxNative) {
+      return;
+    }
+    try {
+      if (typeof global.LocalBoxNative.prepareModuleLoad === 'function') {
+        global.LocalBoxNative.prepareModuleLoad(host, state.lang);
+      } else {
+        notifyNativeActiveState(mod);
+      }
+    } catch (_err) {
+      // Ignora fuori dal contesto Android WebView.
     }
   }
 
@@ -202,7 +271,9 @@
       'allow',
       'geolocation; fullscreen; clipboard-read; clipboard-write; web-share'
     );
-    iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+    // Invia sempre l'origin https://localhost/ come Referer cosi il gatekeeper
+    // di infopoint.localbox.app riconosce l'host locale autorizzato dell'app.
+    iframe.setAttribute('referrerpolicy', 'origin');
 
     var entry = {
       iframe: iframe,
@@ -275,7 +346,7 @@
     }
 
     state.activeModuleId = mod.id;
-    notifyNativeActiveHost(mod);
+    notifyNativeActiveState(mod);
     updateSystemBars(mod);
 
     var entry = ensureFrame(mod);
@@ -300,6 +371,7 @@
       entry.loaded = false;
       entry.loadedLang = state.lang;
       entry.lastUrl = targetUrl;
+      prepareNativeModuleLoad(mod);
       entry.iframe.src = targetUrl;
     } else if (global.navigator.onLine !== false) {
       hideOfflineOverlay();
@@ -333,27 +405,21 @@
 
   /**
    * Chiamato da MainActivity.java quando l'utente clicca un pulsante/FAB interno
-   * verso un altro modulo LocalBox (es. Sentieri <-> InfoPoint <-> futuro Hub).
-   * Preserva il parametro ?lang= dell'URL richiesto e attiva l'iframe corrispondente.
+   * o un link target="_blank"/window.open verso un modulo LocalBox (o vecchio percorso
+   * bobgandolfi.com). Preserva ?lang= e attiva istantaneamente l'iframe corrispondente.
    */
   function openInternalUrl(rawUrl) {
-    var targetMod = getModuleByUrl(rawUrl);
-    if (!targetMod) {
+    var resolved = resolveModuleTarget(rawUrl);
+    if (!resolved) {
       return false;
     }
 
-    try {
-      var parsed = new URL(rawUrl);
-      var urlLang = normalizeLang(parsed.searchParams.get('lang'));
-      if (urlLang) {
-        setLanguage(urlLang);
-      }
-    } catch (_err) {
-      // Ignora URL malformati.
+    if (resolved.lang) {
+      setLanguage(resolved.lang);
     }
 
-    return switchModule(targetMod.id, {
-      customUrl: rawUrl,
+    return switchModule(resolved.module.id, {
+      customUrl: resolved.url,
       pushHistory: true
     });
   }
@@ -394,17 +460,31 @@
 
   function setupMessageBridge() {
     global.addEventListener('message', function (event) {
-      if (!event || !event.data || typeof event.data !== 'object') {
+      if (!event || !event.data) {
         return;
       }
+
       var isAllowedOrigin = false;
       try {
         var originHost = new URL(event.origin).hostname.toLowerCase();
-        isAllowedOrigin = config.internalHosts.indexOf(originHost) !== -1;
+        isAllowedOrigin =
+          config.internalHosts.indexOf(originHost) !== -1 ||
+          originHost === 'localbox.app' ||
+          originHost.slice(-13) === '.localbox.app' ||
+          isBobGandolfiHost(originHost);
       } catch (_err) {
         isAllowedOrigin = false;
       }
       if (!isAllowedOrigin) {
+        return;
+      }
+
+      if (typeof event.data === 'string') {
+        openInternalUrl(event.data);
+        return;
+      }
+
+      if (typeof event.data !== 'object') {
         return;
       }
 
@@ -415,6 +495,11 @@
           setLanguage(event.data.lang);
         }
         switchModule(event.data.moduleId, { pushHistory: true });
+      } else if (
+        (event.data.type === 'localbox:openUrl' || event.data.type === 'localbox:navigate') &&
+        event.data.url
+      ) {
+        openInternalUrl(event.data.url);
       }
     });
   }

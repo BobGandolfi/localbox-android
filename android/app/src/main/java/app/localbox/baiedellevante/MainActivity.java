@@ -4,12 +4,16 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Message;
 import android.util.Log;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.BridgeWebChromeClient;
 import com.getcapacitor.BridgeWebViewClient;
 import java.net.URISyntaxException;
 import java.util.Arrays;
@@ -22,6 +26,7 @@ import org.json.JSONObject;
 public class MainActivity extends BridgeActivity {
 
     private static final String TAG = "LocalBoxMainActivity";
+    private static final long SHELL_LOAD_WINDOW_MS = 5000L;
 
     /**
      * Domini ufficiali dell'ecosistema LocalBox gestiti dentro gli iframe persistenti della shell.
@@ -36,6 +41,9 @@ public class MainActivity extends BridgeActivity {
     );
 
     private volatile String activeModuleHost = "sentieri.localbox.app";
+    private volatile String activeLang = "it";
+    private volatile String pendingShellLoadHost = null;
+    private volatile long pendingShellLoadTimestamp = 0L;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -45,7 +53,12 @@ public class MainActivity extends BridgeActivity {
         if (activeBridge != null) {
             WebView webView = activeBridge.getWebView();
             if (webView != null) {
+                WebSettings settings = webView.getSettings();
+                settings.setSupportMultipleWindows(true);
+                settings.setJavaScriptCanOpenWindowsAutomatically(true);
+
                 webView.addJavascriptInterface(new LocalBoxNativeBridge(), "LocalBoxNative");
+                webView.setWebChromeClient(new LocalBoxWebChromeClient(activeBridge));
             }
             activeBridge.setWebViewClient(new LocalBoxWebViewClient(activeBridge));
         }
@@ -55,10 +68,62 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public void setActiveHost(String host) {
+            setActiveState(host, activeLang);
+        }
+
+        @JavascriptInterface
+        public void setActiveState(String host, String lang) {
             if (host != null && !host.trim().isEmpty()) {
                 activeModuleHost = host.trim().toLowerCase(Locale.ROOT);
             }
+            String normalizedLang = normalizeLang(lang);
+            if (normalizedLang != null) {
+                activeLang = normalizedLang;
+            }
         }
+
+        @JavascriptInterface
+        public void prepareModuleLoad(String host, String lang) {
+            if (host != null && !host.trim().isEmpty()) {
+                String normalizedHost = host.trim().toLowerCase(Locale.ROOT);
+                activeModuleHost = normalizedHost;
+                pendingShellLoadHost = normalizedHost;
+                pendingShellLoadTimestamp = System.currentTimeMillis();
+            }
+            String normalizedLang = normalizeLang(lang);
+            if (normalizedLang != null) {
+                activeLang = normalizedLang;
+            }
+        }
+    }
+
+    private String normalizeLang(String rawLang) {
+        if (rawLang == null || rawLang.trim().isEmpty()) {
+            return null;
+        }
+        String lower = rawLang.trim().toLowerCase(Locale.ROOT);
+        if (lower.startsWith("it")) {
+            return "it";
+        }
+        if (lower.startsWith("en")) {
+            return "en";
+        }
+        return null;
+    }
+
+    private String extractLangFromUri(Uri uri) {
+        if (uri == null) {
+            return activeLang;
+        }
+        try {
+            String langParam = normalizeLang(uri.getQueryParameter("lang"));
+            if (langParam != null) {
+                return langParam;
+            }
+        } catch (UnsupportedOperationException ex) {
+            // Ignora URI non gerarchici
+        }
+        return activeLang;
     }
 
     private boolean isLocalShellHost(String host) {
@@ -74,6 +139,58 @@ public class MainActivity extends BridgeActivity {
             "localbox.app".equals(host) ||
             host.endsWith(".localbox.app")
         );
+    }
+
+    private boolean isBobGandolfiHost(String host) {
+        if (host == null || host.isEmpty()) {
+            return false;
+        }
+        return "bobgandolfi.com".equals(host) || host.endsWith(".bobgandolfi.com");
+    }
+
+    /**
+     * Riconosce vecchi percorsi o redirect di bobgandolfi.com legati a InfoPoint/ProLoco,
+     * Sentieri o Hub (incluso il redirect di gatekeeper.js senza gesto utente) e li rimappa
+     * sull'URL del modulo LocalBox preservando ?lang=.
+     */
+    private String mapBobGandolfiToLocalBoxUrl(Uri uri, boolean hasGesture) {
+        if (uri == null) {
+            return null;
+        }
+        String host = uri.getHost() != null ? uri.getHost().toLowerCase(Locale.ROOT) : "";
+        if (!isBobGandolfiHost(host)) {
+            return null;
+        }
+
+        String path = uri.getPath() != null ? uri.getPath().toLowerCase(Locale.ROOT) : "";
+        String query = uri.getQuery() != null ? uri.getQuery().toLowerCase(Locale.ROOT) : "";
+        String combined = path + " " + query;
+        String lang = extractLangFromUri(uri);
+
+        if (
+            combined.contains("infopoint") ||
+            combined.contains("proloco") ||
+            combined.contains("pro-loco") ||
+            combined.contains("eventi")
+        ) {
+            return "https://infopoint.localbox.app/?lang=" + lang;
+        }
+
+        if (combined.contains("sentieri") || combined.contains("trails")) {
+            return "https://sentieri.localbox.app/?lang=" + lang;
+        }
+
+        if (combined.contains("hub")) {
+            return "https://hub.localbox.app/?lang=" + lang;
+        }
+
+        // Redirect automatico alla home di bobgandolfi.com (es. gatekeeper.js di InfoPoint)
+        boolean isRootPath = path.isEmpty() || "/".equals(path);
+        if (isRootPath && !hasGesture) {
+            return "https://infopoint.localbox.app/?lang=" + lang;
+        }
+
+        return null;
     }
 
     private String extractRefererHost(WebResourceRequest request) {
@@ -97,7 +214,21 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private boolean isInitiatedByShell(String targetHost, String refererHost, boolean isMainFrame) {
+        if (isMainFrame) {
+            return false;
+        }
+        if (refererHost != null && isLocalShellHost(refererHost)) {
+            return true;
+        }
+        long elapsed = System.currentTimeMillis() - pendingShellLoadTimestamp;
+        return targetHost.equals(pendingShellLoadHost) && elapsed >= 0L && elapsed <= SHELL_LOAD_WINDOW_MS;
+    }
+
     private void openInShell(WebView view, String rawUrl) {
+        if (view == null || rawUrl == null || rawUrl.isEmpty()) {
+            return;
+        }
         String js =
             "window.LocalBoxShell && window.LocalBoxShell.openInternalUrl(" +
             JSONObject.quote(rawUrl) +
@@ -136,6 +267,44 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    /**
+     * Instradamento unificato per link aperti in nuova finestra (target="_blank" / window.open).
+     */
+    private void handlePopupUrl(WebView parentWebView, Uri uri, boolean isUserGesture) {
+        if (uri == null) {
+            return;
+        }
+        String rawUrl = uri.toString();
+        String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase(Locale.ROOT) : "";
+        String host = uri.getHost() != null ? uri.getHost().toLowerCase(Locale.ROOT) : "";
+
+        if ("about".equals(scheme) || "javascript".equals(scheme)) {
+            return;
+        }
+
+        if (!"http".equals(scheme) && !"https".equals(scheme)) {
+            openExternalUri(uri);
+            return;
+        }
+
+        if (isLocalShellHost(host)) {
+            return;
+        }
+
+        String remappedLocalBoxUrl = mapBobGandolfiToLocalBoxUrl(uri, isUserGesture);
+        if (remappedLocalBoxUrl != null) {
+            openInShell(parentWebView, remappedLocalBoxUrl);
+            return;
+        }
+
+        if (isLocalBoxHost(host)) {
+            openInShell(parentWebView, rawUrl);
+            return;
+        }
+
+        openExternalUri(uri);
+    }
+
     private final class LocalBoxWebViewClient extends BridgeWebViewClient {
 
         LocalBoxWebViewClient(Bridge bridge) {
@@ -169,6 +338,13 @@ public class MainActivity extends BridgeActivity {
                 return false;
             }
 
+            // Intercetta vecchi percorsi o redirect bobgandolfi.com legati a InfoPoint/ProLoco/Sentieri/Hub
+            String remappedLocalBoxUrl = mapBobGandolfiToLocalBoxUrl(uri, request.hasGesture());
+            if (remappedLocalBoxUrl != null) {
+                openInShell(view, remappedLocalBoxUrl);
+                return true;
+            }
+
             // Navigazione interna ecosistema LocalBox (sentieri, infopoint, futuro hub)
             if (isLocalBoxHost(host)) {
                 if (request.isForMainFrame()) {
@@ -180,22 +356,19 @@ public class MainActivity extends BridgeActivity {
                 if (LOCALBOX_MODULE_HOSTS.contains(host)) {
                     String refererHost = extractRefererHost(request);
 
-                    // Caricamento avviato direttamente dalla shell (https://localhost) -> lascia caricare l'iframe
-                    if (refererHost != null && isLocalShellHost(refererHost)) {
+                    // Consente il caricamento solo quando avviato dalla shell stessa (https://localhost)
+                    if (isInitiatedByShell(host, refererHost, false)) {
                         return false;
                     }
 
-                    // Click su pulsante/FAB interno verso un ALTRO modulo LocalBox:
-                    // intercetta e attiva l'iframe persistente corrispondente mantenendo ?lang=.
+                    // Qualsiasi cambio verso un modulo diverso da quello attivo (anche via window.location.assign
+                    // senza Referer o hasGesture) viene intercettato e instradato all'iframe persistente corretto.
                     boolean crossModuleByReferer =
                         refererHost != null &&
                         LOCALBOX_MODULE_HOSTS.contains(refererHost) &&
                         !refererHost.equals(host);
                     boolean crossModuleByActiveHost =
-                        refererHost == null &&
-                        request.hasGesture() &&
-                        activeModuleHost != null &&
-                        !activeModuleHost.equals(host);
+                        activeModuleHost != null && !activeModuleHost.equals(host);
 
                     if (crossModuleByReferer || crossModuleByActiveHost) {
                         openInShell(view, rawUrl);
@@ -214,6 +387,58 @@ public class MainActivity extends BridgeActivity {
 
             // Sub-frame embedded automatici di terze parti caricati senza interazione utente
             return false;
+        }
+    }
+
+    private final class LocalBoxWebChromeClient extends BridgeWebChromeClient {
+
+        LocalBoxWebChromeClient(Bridge bridge) {
+            super(bridge);
+        }
+
+        @Override
+        public boolean onCreateWindow(
+            WebView parentWebView,
+            boolean isDialog,
+            boolean isUserGesture,
+            Message resultMsg
+        ) {
+            if (resultMsg == null || !(resultMsg.obj instanceof WebView.WebViewTransport)) {
+                return false;
+            }
+
+            final WebView popupWebView = new WebView(parentWebView.getContext());
+            final boolean[] handled = { false };
+
+            popupWebView.setWebViewClient(
+                new WebViewClient() {
+                    @Override
+                    public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                        if (!handled[0] && request != null && request.getUrl() != null) {
+                            handled[0] = true;
+                            handlePopupUrl(parentWebView, request.getUrl(), isUserGesture || request.hasGesture());
+                        }
+                        view.post(view::destroy);
+                        return true;
+                    }
+                }
+            );
+
+            // Pulizia di sicurezza nel caso window.open non navighi ad alcun URL
+            parentWebView.postDelayed(
+                () -> {
+                    if (!handled[0]) {
+                        handled[0] = true;
+                        popupWebView.destroy();
+                    }
+                },
+                10000L
+            );
+
+            WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
+            transport.setWebView(popupWebView);
+            resultMsg.sendToTarget();
+            return true;
         }
     }
 }
