@@ -13,6 +13,8 @@ import android.view.ViewParent;
 import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.ServiceWorkerClient;
+import android.webkit.ServiceWorkerController;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -24,6 +26,7 @@ import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebChromeClient;
 import com.getcapacitor.BridgeWebViewClient;
+import java.io.ByteArrayInputStream;
 import java.net.URISyntaxException;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -65,8 +68,6 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        // Nessun OnApplyWindowInsetsListener duplicato: Capacitor 8 SystemBars gestisce
-        // gia in modo nativo gli inset e li espone 1:1 in CSS (env(safe-area-inset-*)).
         applySystemBarColors(COLOR_SENTIERI, COLOR_SENTIERI);
 
         Bridge activeBridge = getBridge();
@@ -79,6 +80,7 @@ public class MainActivity extends BridgeActivity {
 
                 webView.addJavascriptInterface(new LocalBoxNativeBridge(), "LocalBoxNative");
                 webView.setWebChromeClient(new LocalBoxWebChromeClient(activeBridge));
+                registerServiceWorkerInterceptor(webView);
             }
             activeBridge.setWebViewClient(new LocalBoxWebViewClient(activeBridge));
         }
@@ -88,6 +90,21 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         applySystemBarColors(currentTopColorHex, currentBottomColorHex);
+    }
+
+    private void registerServiceWorkerInterceptor(WebView webView) {
+        try {
+            ServiceWorkerController.getInstance().setServiceWorkerClient(
+                new ServiceWorkerClient() {
+                    @Override
+                    public WebResourceResponse shouldInterceptRequest(WebResourceRequest request) {
+                        return interceptCrossModuleHtmlRequest(webView, request);
+                    }
+                }
+            );
+        } catch (Exception ex) {
+            Log.w(TAG, "ServiceWorkerController non disponibile", ex);
+        }
     }
 
     private String getColorForHost(String host) {
@@ -100,21 +117,13 @@ public class MainActivity extends BridgeActivity {
         return COLOR_SENTIERI;
     }
 
-    private void syncNativeAndWebThemeForHost(WebView webView, String host) {
+    private void applyModuleTheme(String host) {
         if (host == null || !LOCALBOX_MODULE_HOSTS.contains(host)) {
             return;
         }
-        String moduleColor = getColorForHost(host);
         activeModuleHost = host;
+        String moduleColor = getColorForHost(host);
         applySystemBarColors(moduleColor, moduleColor);
-
-        if (webView != null) {
-            String js =
-                "window.LocalBoxShell && window.LocalBoxShell.applyThemeForHost(" +
-                JSONObject.quote(host) +
-                ");";
-            webView.post(() -> webView.evaluateJavascript(js, null));
-        }
     }
 
     @SuppressWarnings("deprecation")
@@ -142,8 +151,6 @@ public class MainActivity extends BridgeActivity {
             }
 
             window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-
-            // Android 7-14: colora direttamente Status Bar e Navigation Bar
             window.setStatusBarColor(topColor);
             window.setNavigationBarColor(bottomColor);
 
@@ -157,7 +164,6 @@ public class MainActivity extends BridgeActivity {
                 decorView.setBackgroundColor(topColor);
                 WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, decorView);
                 if (controller != null) {
-                    // Icone di sistema bianche/chiare ad alto contrasto su verde oliva e azzurro
                     controller.setAppearanceLightStatusBars(false);
                     controller.setAppearanceLightNavigationBars(false);
                 }
@@ -168,7 +174,6 @@ public class MainActivity extends BridgeActivity {
                 contentView.setBackgroundColor(topColor);
             }
 
-            // Aggiorna l'intera gerarchia di contenitori fino a decorView per Android 15/16 edge-to-edge
             Bridge activeBridge = getBridge();
             if (activeBridge != null && activeBridge.getWebView() != null) {
                 WebView webView = activeBridge.getWebView();
@@ -192,10 +197,7 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void setActiveState(String host, String lang) {
             if (host != null && !host.trim().isEmpty()) {
-                String normalizedHost = host.trim().toLowerCase(Locale.ROOT);
-                activeModuleHost = normalizedHost;
-                String moduleColor = getColorForHost(normalizedHost);
-                applySystemBarColors(moduleColor, moduleColor);
+                applyModuleTheme(host.trim().toLowerCase(Locale.ROOT));
             }
             String normalizedLang = normalizeLang(lang);
             if (normalizedLang != null) {
@@ -212,11 +214,9 @@ public class MainActivity extends BridgeActivity {
         public void prepareModuleLoad(String host, String lang) {
             if (host != null && !host.trim().isEmpty()) {
                 String normalizedHost = host.trim().toLowerCase(Locale.ROOT);
-                activeModuleHost = normalizedHost;
                 pendingShellLoadHost = normalizedHost;
                 pendingShellLoadTimestamp = System.currentTimeMillis();
-                String moduleColor = getColorForHost(normalizedHost);
-                applySystemBarColors(moduleColor, moduleColor);
+                applyModuleTheme(normalizedHost);
             }
             String normalizedLang = normalizeLang(lang);
             if (normalizedLang != null) {
@@ -276,6 +276,36 @@ public class MainActivity extends BridgeActivity {
         return "bobgandolfi.com".equals(host) || host.endsWith(".bobgandolfi.com");
     }
 
+    private boolean isRootModuleDocument(Uri uri) {
+        if (uri == null) {
+            return false;
+        }
+        String host = uri.getHost() != null ? uri.getHost().toLowerCase(Locale.ROOT) : "";
+        if (!LOCALBOX_MODULE_HOSTS.contains(host)) {
+            return false;
+        }
+        String path = uri.getPath() != null ? uri.getPath().toLowerCase(Locale.ROOT) : "";
+        return path.isEmpty() || "/".equals(path) || "/index.html".equals(path);
+    }
+
+    private boolean isHtmlModuleNavigation(Uri uri, WebResourceRequest request) {
+        if (uri == null || request == null) {
+            return false;
+        }
+        if (!"GET".equalsIgnoreCase(request.getMethod())) {
+            return false;
+        }
+        String host = uri.getHost() != null ? uri.getHost().toLowerCase(Locale.ROOT) : "";
+        if (!LOCALBOX_MODULE_HOSTS.contains(host)) {
+            return false;
+        }
+        if (isRootModuleDocument(uri)) {
+            return true;
+        }
+        String accept = getHeaderIgnoreCase(request, "Accept");
+        return accept != null && accept.toLowerCase(Locale.ROOT).contains("text/html");
+    }
+
     /**
      * Riconosce vecchi percorsi o redirect di bobgandolfi.com legati a InfoPoint/ProLoco,
      * Sentieri o Hub (incluso il redirect di gatekeeper.js senza gesto utente) e li rimappa
@@ -312,7 +342,6 @@ public class MainActivity extends BridgeActivity {
             return "https://hub.localbox.app/?lang=" + lang;
         }
 
-        // Redirect automatico alla home di bobgandolfi.com (es. gatekeeper.js di InfoPoint)
         boolean isRootPath = path.isEmpty() || "/".equals(path);
         if (isRootPath && !hasGesture) {
             return "https://infopoint.localbox.app/?lang=" + lang;
@@ -363,20 +392,47 @@ public class MainActivity extends BridgeActivity {
         return targetHost.equals(pendingShellLoadHost) && elapsed >= 0L && elapsed <= SHELL_LOAD_WINDOW_MS;
     }
 
+    private WebResourceResponse interceptCrossModuleHtmlRequest(WebView view, WebResourceRequest request) {
+        if (request == null || request.getUrl() == null) {
+            return null;
+        }
+        Uri uri = request.getUrl();
+        if (!isHtmlModuleNavigation(uri, request)) {
+            return null;
+        }
+
+        String host = uri.getHost() != null ? uri.getHost().toLowerCase(Locale.ROOT) : "";
+        String refererHost = extractRefererHost(request);
+        if (isInitiatedByShell(host, refererHost, request.isForMainFrame())) {
+            return null;
+        }
+
+        if (!host.equals(activeModuleHost)) {
+            openInShell(view, uri.toString());
+            // HTTP 204 lascia invariato l'iframe di partenza mentre la shell attiva quello corretto
+            return new WebResourceResponse(
+                "text/plain",
+                "utf-8",
+                204,
+                "No Content",
+                null,
+                new ByteArrayInputStream(new byte[0])
+            );
+        }
+
+        return null;
+    }
+
     private void openInShell(WebView view, String rawUrl) {
         if (view == null || rawUrl == null || rawUrl.isEmpty()) {
             return;
         }
 
-        // Aggiorna immediatamente lato nativo i colori del modulo di destinazione
-        // su entrambi i sensi di marcia (Sentieri <-> InfoPoint <-> futuro Hub).
         try {
             Uri targetUri = Uri.parse(rawUrl);
             String targetHost = targetUri.getHost() != null ? targetUri.getHost().toLowerCase(Locale.ROOT) : "";
             if (LOCALBOX_MODULE_HOSTS.contains(targetHost)) {
-                activeModuleHost = targetHost;
-                String moduleColor = getColorForHost(targetHost);
-                applySystemBarColors(moduleColor, moduleColor);
+                applyModuleTheme(targetHost);
             }
         } catch (Exception ex) {
             // Ignora errori di parsing URI
@@ -420,9 +476,6 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    /**
-     * Instradamento unificato per link aperti in nuova finestra (target="_blank" / window.open).
-     */
     private void handlePopupUrl(WebView parentWebView, Uri uri, boolean isUserGesture) {
         if (uri == null) {
             return;
@@ -466,21 +519,31 @@ public class MainActivity extends BridgeActivity {
 
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-            if (request != null && request.getUrl() != null) {
-                Uri uri = request.getUrl();
-                String host = uri.getHost() != null ? uri.getHost().toLowerCase(Locale.ROOT) : "";
-                if (LOCALBOX_MODULE_HOSTS.contains(host)) {
-                    String dest = getHeaderIgnoreCase(request, "Sec-Fetch-Dest");
-                    boolean isFrameDocument = "iframe".equalsIgnoreCase(dest) || "document".equalsIgnoreCase(dest);
-                    if (isFrameDocument) {
-                        String expectedColor = getColorForHost(host);
-                        if (!host.equals(activeModuleHost) || !expectedColor.equalsIgnoreCase(currentTopColorHex)) {
-                            syncNativeAndWebThemeForHost(view, host);
-                        }
-                    }
-                }
+            WebResourceResponse intercepted = interceptCrossModuleHtmlRequest(view, request);
+            if (intercepted != null) {
+                return intercepted;
             }
             return super.shouldInterceptRequest(view, request);
+        }
+
+        @Override
+        public void onLoadResource(WebView view, String url) {
+            super.onLoadResource(view, url);
+            if (url == null || url.isEmpty()) {
+                return;
+            }
+            try {
+                Uri uri = Uri.parse(url);
+                if (!isRootModuleDocument(uri)) {
+                    return;
+                }
+                String host = uri.getHost() != null ? uri.getHost().toLowerCase(Locale.ROOT) : "";
+                if (!host.equals(activeModuleHost) && !isInitiatedByShell(host, null, false)) {
+                    openInShell(view, url);
+                }
+            } catch (Exception ex) {
+                // Ignora URL non validi
+            }
         }
 
         @Override
@@ -494,30 +557,25 @@ public class MainActivity extends BridgeActivity {
             String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase(Locale.ROOT) : "";
             String host = uri.getHost() != null ? uri.getHost().toLowerCase(Locale.ROOT) : "";
 
-            // Permette URL tecnici interni del motore WebView
             if ("about".equals(scheme) || "data".equals(scheme) || "blob".equals(scheme) || "javascript".equals(scheme)) {
                 return false;
             }
 
-            // Schemi esterni dedicati (tel:, mailto:, geo:, sms:, whatsapp:, intent:, ecc.)
             if (!"http".equals(scheme) && !"https".equals(scheme)) {
                 openExternalUri(uri);
                 return true;
             }
 
-            // Shell locale Capacitor (https://localhost)
             if (isLocalShellHost(host)) {
                 return false;
             }
 
-            // Intercetta vecchi percorsi o redirect bobgandolfi.com legati a InfoPoint/ProLoco/Sentieri/Hub
             String remappedLocalBoxUrl = mapBobGandolfiToLocalBoxUrl(uri, request.hasGesture());
             if (remappedLocalBoxUrl != null) {
                 openInShell(view, remappedLocalBoxUrl);
                 return true;
             }
 
-            // Navigazione interna ecosistema LocalBox (sentieri, infopoint, futuro hub)
             if (isLocalBoxHost(host)) {
                 if (request.isForMainFrame()) {
                     openInShell(view, rawUrl);
@@ -526,15 +584,10 @@ public class MainActivity extends BridgeActivity {
 
                 if (LOCALBOX_MODULE_HOSTS.contains(host)) {
                     String refererHost = extractRefererHost(request);
-
-                    // Consente il caricamento solo quando avviato dalla shell stessa (https://localhost)
                     if (isInitiatedByShell(host, refererHost, false)) {
-                        syncNativeAndWebThemeForHost(view, host);
                         return false;
                     }
 
-                    // Qualsiasi cambio verso un modulo diverso da quello attivo (in entrambi i sensi
-                    // Sentieri <-> InfoPoint <-> futuro Hub) viene intercettato e instradato alla shell.
                     boolean crossModuleByReferer =
                         refererHost != null &&
                         LOCALBOX_MODULE_HOSTS.contains(refererHost) &&
@@ -546,20 +599,16 @@ public class MainActivity extends BridgeActivity {
                         openInShell(view, rawUrl);
                         return true;
                     }
-
-                    syncNativeAndWebThemeForHost(view, host);
                 }
 
                 return false;
             }
 
-            // Link esterni (Trenitalia, Google Maps, prenotazioni, social, ecc.)
             if (request.isForMainFrame() || request.hasGesture()) {
                 openExternalUri(uri);
                 return true;
             }
 
-            // Sub-frame embedded automatici di terze parti caricati senza interazione utente
             return false;
         }
     }
@@ -596,17 +645,6 @@ public class MainActivity extends BridgeActivity {
                         return true;
                     }
                 }
-            );
-
-            // Pulizia di sicurezza nel caso window.open non navighi ad alcun URL
-            parentWebView.postDelayed(
-                () -> {
-                    if (!handled[0]) {
-                        handled[0] = true;
-                        popupWebView.destroy();
-                    }
-                },
-                10000L
             );
 
             WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;

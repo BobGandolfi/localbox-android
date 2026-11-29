@@ -1,11 +1,10 @@
 /**
  * LocalBox Invisible Fullscreen Shell Controller (Vanilla JS, zero dependencies)
  *
- * - Nessun header, switcher o controllo duplicato visibile all'utente.
- * - Mantiene iframe persistenti per i moduli abilitati in LOCALBOX_CONFIG.
- * - Gestisce il passaggio tra moduli esclusivamente quando l'utente clicca i
- *   pulsanti/FAB interni delle web app (intercettati da MainActivity.java e
- *   instradati a window.LocalBoxShell.openInternalUrl con il parametro ?lang=).
+ * - Contenitore invisibile con iframe persistenti per i moduli abilitati.
+ * - Punto unico `setActiveModule` per cambio modulo, aggiornamento colori
+ *   nativi/CSS (Sentieri #8A9A5B, InfoPoint #1B7FA7, futuro Hub #133B4D)
+ *   e preservazione del parametro ?lang=.
  */
 (function (global, doc) {
   'use strict';
@@ -87,8 +86,37 @@
     return null;
   }
 
+  function getModuleHost(mod) {
+    try {
+      return new URL(mod.baseUrl).hostname.toLowerCase();
+    } catch (_err) {
+      return '';
+    }
+  }
+
+  function getModuleByHost(rawHost) {
+    if (!rawHost || typeof rawHost !== 'string') {
+      return null;
+    }
+    var targetHost = rawHost.trim().toLowerCase();
+    for (var i = 0; i < enabledModules.length; i++) {
+      if (getModuleHost(enabledModules[i]) === targetHost) {
+        return enabledModules[i];
+      }
+    }
+    return null;
+  }
+
   function isBobGandolfiHost(host) {
     return host === 'bobgandolfi.com' || host.slice(-15) === '.bobgandolfi.com';
+  }
+
+  function buildModuleUrl(mod, lang, customUrl) {
+    var target = new URL(customUrl || mod.baseUrl);
+    if (!normalizeLang(target.searchParams.get('lang'))) {
+      target.searchParams.set('lang', lang);
+    }
+    return target.toString();
   }
 
   /**
@@ -110,15 +138,13 @@
     var host = parsed.hostname.toLowerCase();
     var urlLang = normalizeLang(parsed.searchParams.get('lang')) || state.lang;
 
-    for (var i = 0; i < enabledModules.length; i++) {
-      var modHost = new URL(enabledModules[i].baseUrl).hostname.toLowerCase();
-      if (host === modHost) {
-        return {
-          module: enabledModules[i],
-          lang: urlLang,
-          url: parsed.toString()
-        };
-      }
+    var directMod = getModuleByHost(host);
+    if (directMod) {
+      return {
+        module: directMod,
+        lang: urlLang,
+        url: parsed.toString()
+      };
     }
 
     if (isBobGandolfiHost(host)) {
@@ -151,14 +177,6 @@
     return null;
   }
 
-  function getModuleHost(mod) {
-    try {
-      return new URL(mod.baseUrl).hostname.toLowerCase();
-    } catch (_err) {
-      return '';
-    }
-  }
-
   function resolveInitialModuleId() {
     var params = new URLSearchParams(global.location.search);
     var fromQuery = params.get('module');
@@ -171,12 +189,64 @@
     return enabledModules[0].id;
   }
 
-  function buildModuleUrl(mod, lang, customUrl) {
-    var target = new URL(customUrl || mod.baseUrl);
-    if (!normalizeLang(target.searchParams.get('lang'))) {
-      target.searchParams.set('lang', lang);
+  function applyModuleTheme(mod) {
+    if (!mod) {
+      return;
     }
-    return target.toString();
+
+    var topColor = mod.statusBarColor || mod.systemBarColor || '#8A9A5B';
+    var bottomColor = mod.navigationBarColor || mod.systemBarColor || topColor;
+    var rootStyle = doc.documentElement.style;
+
+    rootStyle.setProperty('--lb-system-bg', topColor);
+    rootStyle.setProperty('--lb-top-bg', topColor);
+    rootStyle.setProperty('--lb-bottom-bg', bottomColor);
+    rootStyle.setProperty('--lb-accent', topColor);
+    rootStyle.backgroundColor = topColor;
+
+    if (doc.body) {
+      doc.body.style.backgroundColor = topColor;
+    }
+    if (dom.stage) {
+      dom.stage.style.backgroundColor = topColor;
+    }
+    if (dom.themeColorMeta) {
+      dom.themeColorMeta.setAttribute('content', topColor);
+    }
+
+    if (global.LocalBoxNative && typeof global.LocalBoxNative.setSystemColors === 'function') {
+      try {
+        global.LocalBoxNative.setSystemColors(topColor, bottomColor);
+      } catch (_err) {
+        // Ignora fuori dal contesto Android WebView.
+      }
+    }
+
+    var capPlugins = global.Capacitor && global.Capacitor.Plugins;
+    if (capPlugins && capPlugins.StatusBar) {
+      try {
+        capPlugins.StatusBar.setBackgroundColor({ color: topColor });
+        capPlugins.StatusBar.setStyle({ style: mod.statusBarStyle || 'DARK' });
+      } catch (_err) {
+        // Ignora su browser desktop.
+      }
+    }
+    if (capPlugins && capPlugins.SystemBars && typeof capPlugins.SystemBars.setStyle === 'function') {
+      try {
+        capPlugins.SystemBars.setStyle({ style: mod.statusBarStyle || 'DARK' });
+      } catch (_err) {
+        // Ignora se SystemBars non e disponibile.
+      }
+    }
+  }
+
+  function applyThemeForHost(rawHost) {
+    var mod = getModuleByHost(rawHost);
+    if (!mod) {
+      return false;
+    }
+    applyModuleTheme(mod);
+    return true;
   }
 
   function notifyNativeActiveState(mod) {
@@ -226,69 +296,6 @@
     }
   }
 
-  function updateSystemBars(mod) {
-    var topColor = mod.statusBarColor || mod.systemBarColor || '#8A9A5B';
-    var bottomColor = mod.navigationBarColor || mod.systemBarColor || topColor;
-    var rootStyle = doc.documentElement.style;
-
-    rootStyle.setProperty('--lb-system-bg', topColor);
-    rootStyle.setProperty('--lb-top-bg', topColor);
-    rootStyle.setProperty('--lb-bottom-bg', bottomColor);
-    rootStyle.setProperty('--lb-accent', topColor);
-    rootStyle.backgroundColor = topColor;
-
-    if (doc.body) {
-      doc.body.style.backgroundColor = topColor;
-    }
-
-    if (dom.stage) {
-      dom.stage.style.backgroundColor = topColor;
-    }
-
-    if (dom.themeColorMeta) {
-      dom.themeColorMeta.setAttribute('content', topColor);
-    }
-
-    if (global.LocalBoxNative && typeof global.LocalBoxNative.setSystemColors === 'function') {
-      try {
-        global.LocalBoxNative.setSystemColors(topColor, bottomColor);
-      } catch (_err) {
-        // Ignora fuori dal contesto Android WebView.
-      }
-    }
-
-    var capPlugins = global.Capacitor && global.Capacitor.Plugins;
-    if (capPlugins && capPlugins.StatusBar) {
-      try {
-        capPlugins.StatusBar.setBackgroundColor({ color: topColor });
-        capPlugins.StatusBar.setStyle({ style: mod.statusBarStyle || 'DARK' });
-      } catch (_err) {
-        // Ignora su browser desktop.
-      }
-    }
-    if (capPlugins && capPlugins.SystemBars && typeof capPlugins.SystemBars.setStyle === 'function') {
-      try {
-        capPlugins.SystemBars.setStyle({ style: mod.statusBarStyle || 'DARK' });
-      } catch (_err) {
-        // Ignora se SystemBars non e disponibile.
-      }
-    }
-  }
-
-  function applyThemeForHost(rawHost) {
-    if (!rawHost || typeof rawHost !== 'string') {
-      return false;
-    }
-    var targetHost = rawHost.trim().toLowerCase();
-    for (var i = 0; i < enabledModules.length; i++) {
-      if (getModuleHost(enabledModules[i]) === targetHost) {
-        updateSystemBars(enabledModules[i]);
-        return true;
-      }
-    }
-    return false;
-  }
-
   function showOfflineOverlay() {
     var strings = config.i18n[state.lang] || config.i18n[config.defaultLang];
     dom.statusTitle.textContent = strings.offlineTitle;
@@ -315,7 +322,7 @@
       'allow',
       'geolocation; fullscreen; clipboard-read; clipboard-write; web-share'
     );
-    // Invia sempre l'origin https://localhost/ come Referer cosi il gatekeeper
+    // Invia sempre https://localhost/ come Referer cosi il gatekeeper
     // di infopoint.localbox.app riconosce l'host locale autorizzato dell'app.
     iframe.setAttribute('referrerpolicy', 'origin');
 
@@ -327,8 +334,17 @@
     };
 
     iframe.addEventListener('load', function () {
+      // Se un iframe in background completa una navigazione cross-modulo residua,
+      // lo marca da ricaricare alla prossima attivazione per evitare stati sporchi.
+      if (entry.loaded && state.activeModuleId !== mod.id) {
+        entry.loaded = false;
+        entry.lastUrl = null;
+        return;
+      }
+
       entry.loaded = true;
       if (state.activeModuleId === mod.id) {
+        applyModuleTheme(mod);
         hideNativeSplash();
         if (global.navigator.onLine !== false) {
           hideOfflineOverlay();
@@ -372,7 +388,11 @@
     }
   }
 
-  function switchModule(moduleId, options) {
+  /**
+   * Punto unico di attivazione modulo: aggiorna stato, barre/fasce native e CSS,
+   * visibilita degli iframe persistenti e caricamento URL con ?lang=.
+   */
+  function setActiveModule(moduleId, options) {
     var opts = options || {};
     var mod = getModuleById(moduleId);
     if (!mod) {
@@ -391,7 +411,7 @@
 
     state.activeModuleId = mod.id;
     notifyNativeActiveState(mod);
-    updateSystemBars(mod);
+    applyModuleTheme(mod);
 
     var entry = ensureFrame(mod);
     showOnlyFrame(mod.id);
@@ -440,18 +460,13 @@
       return;
     }
     var entry = ensureFrame(activeMod);
-    switchModule(activeMod.id, {
+    setActiveModule(activeMod.id, {
       customUrl: entry.lastUrl || activeMod.baseUrl,
       forceReload: true,
       pushHistory: false
     });
   }
 
-  /**
-   * Chiamato da MainActivity.java quando l'utente clicca un pulsante/FAB interno
-   * o un link target="_blank"/window.open verso un modulo LocalBox (o vecchio percorso
-   * bobgandolfi.com). Preserva ?lang= e attiva istantaneamente l'iframe corrispondente.
-   */
   function openInternalUrl(rawUrl) {
     var resolved = resolveModuleTarget(rawUrl);
     if (!resolved) {
@@ -462,7 +477,7 @@
       setLanguage(resolved.lang);
     }
 
-    return switchModule(resolved.module.id, {
+    return setActiveModule(resolved.module.id, {
       customUrl: resolved.url,
       pushHistory: true
     });
@@ -472,7 +487,7 @@
     while (state.history.length > 0) {
       var prevId = state.history.pop();
       if (prevId && prevId !== state.activeModuleId && getModuleById(prevId)) {
-        switchModule(prevId, { pushHistory: false });
+        setActiveModule(prevId, { pushHistory: false });
         return true;
       }
     }
@@ -498,7 +513,6 @@
       });
     }
 
-    // Timeout di sicurezza per nascondere lo splash nativo anche con rete lenta
     global.setTimeout(hideNativeSplash, 1800);
   }
 
@@ -538,7 +552,7 @@
         if (event.data.lang) {
           setLanguage(event.data.lang);
         }
-        switchModule(event.data.moduleId, { pushHistory: true });
+        setActiveModule(event.data.moduleId, { pushHistory: true });
       } else if (
         (event.data.type === 'localbox:openUrl' || event.data.type === 'localbox:navigate') &&
         event.data.url
@@ -572,13 +586,14 @@
     setupMessageBridge();
     setupNativeIntegration();
 
-    switchModule(initialModuleId, { pushHistory: false, forceReload: true });
+    setActiveModule(initialModuleId, { pushHistory: false, forceReload: true });
   }
 
   global.LocalBoxShell = Object.freeze({
+    setActiveModule: setActiveModule,
+    switchModule: setActiveModule,
     openInternalUrl: openInternalUrl,
     syncFromFrameUrl: openInternalUrl,
-    switchModule: switchModule,
     applyThemeForHost: applyThemeForHost,
     handleHardwareBack: handleHardwareBack,
     getState: function () {
