@@ -2,6 +2,17 @@
 
 Progetto standalone per generare l'app Android installabile (`.apk` scaricabile direttamente dal sito) dell'ecosistema **LocalBox — Baie del Levante**, mantenendo completamente separati e intatti i progetti web live (`Public Test Sentieri`, `Public Test Proloco`, `Public Test Hub`).
 
+## Download diretto Android (`.apk`)
+
+> **Scarica subito l'ultima versione di LocalBox per Android:**  
+> **[https://github.com/BobGandolfi/localbox-android/releases/latest/download/LocalBox.apk](https://github.com/BobGandolfi/localbox-android/releases/latest/download/LocalBox.apk)**
+
+1. Apri il link diretto dal telefono Android per scaricare subito `LocalBox.apk` (nessun file `.zip` da estrarre).
+2. Tocca il file `LocalBox.apk` scaricato per avviare l'installazione.
+3. Se richiesto da Android, abilita temporaneamente *"Installa app sconosciute"* per il browser utilizzato.
+
+Il link sopra punta sempre alla release `latest`, aggiornata automaticamente ad ogni `push` sul branch `main`.
+
 ## Architettura
 
 - **Shell web modulare (`www/`)**: HTML5, CSS3 e Vanilla JS zero-dipendenze con:
@@ -39,17 +50,19 @@ Per attivare `https://hub.localbox.app` in futuro senza modificare l'architettur
 | `npm run build:apk` | Sincronizza e compila l'APK debug (`android/app/build/outputs/apk/debug/app-debug.apk`) |
 | `npm run apk:release` | Sincronizza e compila l'APK release (`android/app/build/outputs/apk/release/`) |
 
-## Build automatica in cloud (GitHub Actions) e installazione APK
+## Build automatica in cloud (GitHub Actions) e GitHub Releases
 
-Ogni `push` sul branch `main` (o avvio manuale tramite **Run workflow**) compila automaticamente l'app Android in cloud tramite [.github/workflows/build-apk.yml](.github/workflows/build-apk.yml).
+Ogni `push` sul branch `main` (o avvio manuale tramite **Run workflow**) compila automaticamente l'app Android in cloud tramite [.github/workflows/build-apk.yml](.github/workflows/build-apk.yml), pubblica `LocalBox.apk` nella release con tag fisso **`latest`** e carica anche l'artifact **`LocalBox-Android-APK`** nella scheda **Actions**.
 
-### Come scaricare e installare l'`.apk` su Android
+### Download diretto (consigliato)
 
-1. Apri il repository GitHub **[BobGandolfi/localbox-android](https://github.com/BobGandolfi/localbox-android)** e vai nella scheda **Actions**.
-2. Seleziona l'ultima esecuzione completata con successo del workflow **Build LocalBox Android APK**.
-3. Nella sezione **Artifacts** in fondo alla pagina, scarica **`LocalBox-Android-APK`** (file `.zip` contenente `app-debug.apk`).
-4. Estrai `app-debug.apk` sul telefono Android e toccalo per avviare l'installazione.
-5. Se richiesto da Android, abilita temporaneamente l'opzione *"Installa app sconosciute"* per il browser o file manager usato.
+- **[https://github.com/BobGandolfi/localbox-android/releases/latest/download/LocalBox.apk](https://github.com/BobGandolfi/localbox-android/releases/latest/download/LocalBox.apk)**
+
+### Download alternativo dalla scheda Actions
+
+1. Apri **[BobGandolfi/localbox-android](https://github.com/BobGandolfi/localbox-android)** e vai nella scheda **Actions**.
+2. Seleziona l'ultima esecuzione completata con successo di **Build LocalBox Android APK**.
+3. Nella sezione **Artifacts** in fondo alla pagina, scarica **`LocalBox-Android-APK`**.
 
 ### Come preparare in futuro l'APK Release firmato in CI
 
