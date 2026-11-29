@@ -227,17 +227,35 @@
   }
 
   function updateSystemBars(mod) {
-    var color = mod.statusBarColor || '#8A9A5B';
-    doc.documentElement.style.setProperty('--lb-accent', color);
+    var topColor = mod.statusBarColor || mod.systemBarColor || '#8A9A5B';
+    var bottomColor = mod.navigationBarColor || mod.systemBarColor || topColor;
+    var rootStyle = doc.documentElement.style;
+
+    rootStyle.setProperty('--lb-system-bg', topColor);
+    rootStyle.setProperty('--lb-top-bg', topColor);
+    rootStyle.setProperty('--lb-bottom-bg', bottomColor);
+    rootStyle.setProperty('--lb-accent', topColor);
+
+    if (doc.body) {
+      doc.body.style.backgroundColor = topColor;
+    }
 
     if (dom.themeColorMeta) {
-      dom.themeColorMeta.setAttribute('content', color);
+      dom.themeColorMeta.setAttribute('content', topColor);
+    }
+
+    if (global.LocalBoxNative && typeof global.LocalBoxNative.setSystemColors === 'function') {
+      try {
+        global.LocalBoxNative.setSystemColors(topColor, bottomColor);
+      } catch (_err) {
+        // Ignora fuori dal contesto Android WebView.
+      }
     }
 
     var capPlugins = global.Capacitor && global.Capacitor.Plugins;
     if (capPlugins && capPlugins.StatusBar) {
       try {
-        capPlugins.StatusBar.setBackgroundColor({ color: color });
+        capPlugins.StatusBar.setBackgroundColor({ color: topColor });
         capPlugins.StatusBar.setStyle({ style: mod.statusBarStyle || 'DARK' });
       } catch (_err) {
         // Ignora su browser desktop.

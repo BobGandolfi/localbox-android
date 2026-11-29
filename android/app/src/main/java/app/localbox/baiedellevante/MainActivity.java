@@ -2,15 +2,25 @@ package app.localbox.baiedellevante;
 
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Message;
 import android.util.Log;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebChromeClient;
@@ -28,6 +38,11 @@ public class MainActivity extends BridgeActivity {
     private static final String TAG = "LocalBoxMainActivity";
     private static final long SHELL_LOAD_WINDOW_MS = 5000L;
 
+    // Colori ufficiali allineati al pixel con gli header delle web app
+    private static final String COLOR_SENTIERI = "#8A9A5B";
+    private static final String COLOR_INFOPOINT = "#1B7FA7";
+    private static final String COLOR_HUB = "#133B4D";
+
     /**
      * Domini ufficiali dell'ecosistema LocalBox gestiti dentro gli iframe persistenti della shell.
      * Include gia lo slot per il futuro modulo hub.localbox.app.
@@ -44,10 +59,15 @@ public class MainActivity extends BridgeActivity {
     private volatile String activeLang = "it";
     private volatile String pendingShellLoadHost = null;
     private volatile long pendingShellLoadTimestamp = 0L;
+    private volatile String currentTopColorHex = COLOR_SENTIERI;
+    private volatile String currentBottomColorHex = COLOR_SENTIERI;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        configureSystemBarsAndInsets();
+        applySystemBarColors(COLOR_SENTIERI, COLOR_SENTIERI);
 
         Bridge activeBridge = getBridge();
         if (activeBridge != null) {
@@ -64,6 +84,118 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    @Override
+    public void onResume() {
+        super.onResume();
+        applySystemBarColors(currentTopColorHex, currentBottomColorHex);
+    }
+
+    private void configureSystemBarsAndInsets() {
+        Window window = getWindow();
+        if (window == null) {
+            return;
+        }
+
+        WindowCompat.setDecorFitsSystemWindows(window, false);
+
+        View contentView = findViewById(android.R.id.content);
+        if (contentView != null) {
+            ViewCompat.setOnApplyWindowInsetsListener(
+                contentView,
+                (view, windowInsets) -> {
+                    Insets statusCutout = windowInsets.getInsets(
+                        WindowInsetsCompat.Type.statusBars() | WindowInsetsCompat.Type.displayCutout()
+                    );
+                    Insets tappable = windowInsets.getInsets(WindowInsetsCompat.Type.tappableElement());
+                    Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+
+                    // Su gesture navigation (tappable.bottom == 0) la mappa scende pulita
+                    // fino al bordo inferiore; su 3-button nav o tastiera riserva lo spazio esatto.
+                    int bottomInset = Math.max(tappable.bottom, ime.bottom);
+                    view.setPadding(statusCutout.left, statusCutout.top, statusCutout.right, bottomInset);
+
+                    return new WindowInsetsCompat.Builder(windowInsets)
+                        .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.NONE)
+                        .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.NONE)
+                        .setInsets(WindowInsetsCompat.Type.tappableElement(), Insets.NONE)
+                        .setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
+                        .build();
+                }
+            );
+            ViewCompat.requestApplyInsets(contentView);
+        }
+    }
+
+    private String getColorForHost(String host) {
+        if ("infopoint.localbox.app".equals(host)) {
+            return COLOR_INFOPOINT;
+        }
+        if ("hub.localbox.app".equals(host)) {
+            return COLOR_HUB;
+        }
+        return COLOR_SENTIERI;
+    }
+
+    @SuppressWarnings("deprecation")
+    private void applySystemBarColors(String topHex, String bottomHex) {
+        final String safeTop = (topHex != null && !topHex.trim().isEmpty()) ? topHex.trim() : COLOR_SENTIERI;
+        final String safeBottom = (bottomHex != null && !bottomHex.trim().isEmpty()) ? bottomHex.trim() : safeTop;
+
+        currentTopColorHex = safeTop;
+        currentBottomColorHex = safeBottom;
+
+        runOnUiThread(() -> {
+            int topColor;
+            int bottomColor;
+            try {
+                topColor = Color.parseColor(safeTop);
+                bottomColor = Color.parseColor(safeBottom);
+            } catch (IllegalArgumentException ex) {
+                Log.w(TAG, "Colore barra di sistema non valido: " + safeTop + " / " + safeBottom, ex);
+                return;
+            }
+
+            Window window = getWindow();
+            if (window == null) {
+                return;
+            }
+
+            window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+
+            // Su Android 7-14 colora direttamente Status Bar e Navigation Bar;
+            // su Android 15/16 edge-to-edge il colore di sfondo di decorView/contentView
+            // riempie senza stacchi le aree dietro status bar e navigation bar.
+            window.setStatusBarColor(topColor);
+            window.setNavigationBarColor(bottomColor);
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.setStatusBarContrastEnforced(false);
+                window.setNavigationBarContrastEnforced(false);
+            }
+
+            View decorView = window.getDecorView();
+            if (decorView != null) {
+                decorView.setBackgroundColor(topColor);
+                WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, decorView);
+                if (controller != null) {
+                    // Icone di sistema bianche/chiare su sfondi saturi (verde oliva / azzurro)
+                    controller.setAppearanceLightStatusBars(false);
+                    controller.setAppearanceLightNavigationBars(false);
+                }
+            }
+
+            View contentView = findViewById(android.R.id.content);
+            if (contentView != null) {
+                contentView.setBackgroundColor(topColor);
+            }
+
+            Bridge activeBridge = getBridge();
+            if (activeBridge != null && activeBridge.getWebView() != null) {
+                activeBridge.getWebView().setBackgroundColor(topColor);
+            }
+        });
+    }
+
     private final class LocalBoxNativeBridge {
 
         @JavascriptInterface
@@ -74,12 +206,20 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void setActiveState(String host, String lang) {
             if (host != null && !host.trim().isEmpty()) {
-                activeModuleHost = host.trim().toLowerCase(Locale.ROOT);
+                String normalizedHost = host.trim().toLowerCase(Locale.ROOT);
+                activeModuleHost = normalizedHost;
+                String moduleColor = getColorForHost(normalizedHost);
+                applySystemBarColors(moduleColor, moduleColor);
             }
             String normalizedLang = normalizeLang(lang);
             if (normalizedLang != null) {
                 activeLang = normalizedLang;
             }
+        }
+
+        @JavascriptInterface
+        public void setSystemColors(String topHex, String bottomHex) {
+            applySystemBarColors(topHex, bottomHex);
         }
 
         @JavascriptInterface
@@ -89,6 +229,8 @@ public class MainActivity extends BridgeActivity {
                 activeModuleHost = normalizedHost;
                 pendingShellLoadHost = normalizedHost;
                 pendingShellLoadTimestamp = System.currentTimeMillis();
+                String moduleColor = getColorForHost(normalizedHost);
+                applySystemBarColors(moduleColor, moduleColor);
             }
             String normalizedLang = normalizeLang(lang);
             if (normalizedLang != null) {
@@ -348,7 +490,6 @@ public class MainActivity extends BridgeActivity {
             // Navigazione interna ecosistema LocalBox (sentieri, infopoint, futuro hub)
             if (isLocalBoxHost(host)) {
                 if (request.isForMainFrame()) {
-                    // Evita che un link _top sostituisca la shell: attiva l'iframe corrispondente
                     openInShell(view, rawUrl);
                     return true;
                 }

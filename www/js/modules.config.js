@@ -3,7 +3,10 @@
  *
  * Contenitore trasparente a schermo intero: lo switch tra moduli avviene
  * esclusivamente tramite i pulsanti/FAB interni delle singole web app.
- * Per attivare il terzo modulo "hub" in futuro, impostare `enabled: true`.
+ * I colori di sistema sono allineati al pixel con gli header ufficiali delle PWA:
+ * - Sentieri:  #8A9A5B (--accent-color / header verde oliva)
+ * - InfoPoint: #1B7FA7 (--brand-header / header azzurro petrolio)
+ * - Hub:       #133B4D (predisposto per attivazione futura)
  */
 (function (global) {
   'use strict';
@@ -30,21 +33,27 @@
         id: 'sentieri',
         enabled: true,
         baseUrl: 'https://sentieri.localbox.app',
+        systemBarColor: '#8A9A5B',
         statusBarColor: '#8A9A5B',
+        navigationBarColor: '#8A9A5B',
         statusBarStyle: 'DARK'
       }),
       Object.freeze({
         id: 'infopoint',
         enabled: true,
         baseUrl: 'https://infopoint.localbox.app',
+        systemBarColor: '#1B7FA7',
         statusBarColor: '#1B7FA7',
+        navigationBarColor: '#1B7FA7',
         statusBarStyle: 'DARK'
       }),
       Object.freeze({
         id: 'hub',
         enabled: false, // Slot predisposto per il futuro modulo Hub: impostare true per attivarlo
         baseUrl: 'https://hub.localbox.app',
+        systemBarColor: '#133B4D',
         statusBarColor: '#133B4D',
+        navigationBarColor: '#133B4D',
         statusBarStyle: 'DARK'
       })
     ]),

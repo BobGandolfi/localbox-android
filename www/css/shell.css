@@ -1,5 +1,7 @@
 :root {
-  --lb-bg: #F7F5EF;
+  --lb-system-bg: #8A9A5B;
+  --lb-top-bg: #8A9A5B;
+  --lb-bottom-bg: #8A9A5B;
   --lb-accent: #8A9A5B;
   --lb-text: #1E292F;
   --lb-text-muted: #5A6B75;
@@ -19,21 +21,26 @@ body {
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
-  background-color: var(--lb-bg);
+  background-color: var(--lb-system-bg);
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Fullscreen invisible host: rispetta esclusivamente le safe-area Android */
+/*
+ * Contenitore invisibile full-bleed:
+ * - La fascia superiore (safe-area-inset-top) eredita il colore esatto dell'header
+ *   del modulo attivo cosi l'header della PWA si estende senza stacchi fino al bordo.
+ * - Nessun padding inferiore superfluo: la mappa scende pulita fino alla navigation bar.
+ */
 .app-stage {
   position: relative;
   width: 100vw;
   height: 100vh;
   height: 100dvh;
   padding-top: env(safe-area-inset-top, 0px);
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-  padding-left: env(safe-area-inset-left, 0px);
   padding-right: env(safe-area-inset-right, 0px);
-  background-color: var(--lb-bg);
+  padding-bottom: 0;
+  padding-left: env(safe-area-inset-left, 0px);
+  background-color: var(--lb-top-bg);
   overflow: hidden;
 }
 
@@ -41,15 +48,15 @@ body {
   position: absolute;
   top: env(safe-area-inset-top, 0px);
   right: env(safe-area-inset-right, 0px);
-  bottom: env(safe-area-inset-bottom, 0px);
+  bottom: 0;
   left: env(safe-area-inset-left, 0px);
   width: calc(100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
-  height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  height: calc(100dvh - env(safe-area-inset-top, 0px));
   border: 0;
   margin: 0;
   padding: 0;
   display: block;
-  background-color: #FFFFFF;
+  background-color: var(--lb-system-bg);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -72,7 +79,7 @@ body {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background-color: var(--lb-bg);
+  background-color: var(--lb-system-bg);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
@@ -87,7 +94,7 @@ body {
   border-radius: 20px;
   background-color: #FFFFFF;
   text-align: center;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16);
 }
 
 .status-logo {
