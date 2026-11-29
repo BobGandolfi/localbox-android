@@ -39,15 +39,35 @@ Per attivare `https://hub.localbox.app` in futuro senza modificare l'architettur
 | `npm run build:apk` | Sincronizza e compila l'APK debug (`android/app/build/outputs/apk/debug/app-debug.apk`) |
 | `npm run apk:release` | Sincronizza e compila l'APK release (`android/app/build/outputs/apk/release/`) |
 
-## Requisiti per compilare l'.apk
+## Build automatica in cloud (GitHub Actions) e installazione APK
+
+Ogni `push` sul branch `main` (o avvio manuale tramite **Run workflow**) compila automaticamente l'app Android in cloud tramite [.github/workflows/build-apk.yml](.github/workflows/build-apk.yml).
+
+### Come scaricare e installare l'`.apk` su Android
+
+1. Apri il repository GitHub **[BobGandolfi/localbox-android](https://github.com/BobGandolfi/localbox-android)** e vai nella scheda **Actions**.
+2. Seleziona l'ultima esecuzione completata con successo del workflow **Build LocalBox Android APK**.
+3. Nella sezione **Artifacts** in fondo alla pagina, scarica **`LocalBox-Android-APK`** (file `.zip` contenente `app-debug.apk`).
+4. Estrai `app-debug.apk` sul telefono Android e toccalo per avviare l'installazione.
+5. Se richiesto da Android, abilita temporaneamente l'opzione *"Installa app sconosciute"* per il browser o file manager usato.
+
+### Come preparare in futuro l'APK Release firmato in CI
+
+Per distribuire una versione release firmata dal sito ufficiale, genera un keystore locale (`keytool -genkeypair ...`), convertilo in Base64 (`base64 -i localbox-release.keystore | pbcopy`) e aggiungi questi 4 **Repository Secrets** su GitHub (*Settings > Secrets and variables > Actions*):
+
+- `ANDROID_KEYSTORE_BASE64`: file `.keystore` codificato in Base64
+- `ANDROID_KEYSTORE_PASSWORD`: password del keystore
+- `ANDROID_KEY_ALIAS`: alias della chiave
+- `ANDROID_KEY_PASSWORD`: password della chiave
+
+Successivamente potrai configurare `signingConfigs.release` in `android/app/build.gradle` leggendo tali variabili d'ambiente nel job GitHub Actions prima di `./gradlew assembleRelease`.
+
+## Requisiti per compilare l'.apk in locale
 
 - **Node.js** 22+
 - **JDK 21** e **Android SDK** (installabili tramite Android Studio) con `ANDROID_HOME` configurato.
 - Per la distribuzione pubblica dal sito, firmare l'APK release con il proprio keystore (es. tramite Android Studio *Build > Generate Signed App Bundle or APK* oppure configurando `signingConfigs` in `android/app/build.gradle` tramite un file locale `keystore.properties`, già escluso da `.gitignore`).
 
-## Collegamento al repository GitHub dedicato
+## Repository GitHub collegato
 
-```bash
-git remote add origin https://github.com/<utente>/<repo-localbox-android>.git
-git push -u origin main
-```
+- Remote `origin`: `https://github.com/BobGandolfi/localbox-android.git` (`main`)
