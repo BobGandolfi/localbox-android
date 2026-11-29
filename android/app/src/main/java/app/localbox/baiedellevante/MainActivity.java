@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import com.getcapacitor.Bridge;
@@ -23,7 +24,7 @@ public class MainActivity extends BridgeActivity {
     private static final String TAG = "LocalBoxMainActivity";
 
     /**
-     * Domini ufficiali dell'ecosistema LocalBox gestiti dentro la WebView/shell.
+     * Domini ufficiali dell'ecosistema LocalBox gestiti dentro gli iframe persistenti della shell.
      * Include gia lo slot per il futuro modulo hub.localbox.app.
      */
     private static final Set<String> LOCALBOX_MODULE_HOSTS = new HashSet<>(
@@ -34,13 +35,29 @@ public class MainActivity extends BridgeActivity {
         )
     );
 
+    private volatile String activeModuleHost = "sentieri.localbox.app";
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
         Bridge activeBridge = getBridge();
         if (activeBridge != null) {
+            WebView webView = activeBridge.getWebView();
+            if (webView != null) {
+                webView.addJavascriptInterface(new LocalBoxNativeBridge(), "LocalBoxNative");
+            }
             activeBridge.setWebViewClient(new LocalBoxWebViewClient(activeBridge));
+        }
+    }
+
+    private final class LocalBoxNativeBridge {
+
+        @JavascriptInterface
+        public void setActiveHost(String host) {
+            if (host != null && !host.trim().isEmpty()) {
+                activeModuleHost = host.trim().toLowerCase(Locale.ROOT);
+            }
         }
     }
 
@@ -155,16 +172,32 @@ public class MainActivity extends BridgeActivity {
             // Navigazione interna ecosistema LocalBox (sentieri, infopoint, futuro hub)
             if (isLocalBoxHost(host)) {
                 if (request.isForMainFrame()) {
-                    // Evita che un link _top sostituisca la shell: delega allo switcher interno
+                    // Evita che un link _top sostituisca la shell: attiva l'iframe corrispondente
                     openInShell(view, rawUrl);
                     return true;
                 }
 
-                // Se dentro un iframe l'utente clicca un link verso un ALTRO modulo LocalBox
-                // (es. pulsante flottante Sentieri -> InfoPoint), sincronizza lo switcher della shell.
-                if (request.hasGesture() && LOCALBOX_MODULE_HOSTS.contains(host)) {
+                if (LOCALBOX_MODULE_HOSTS.contains(host)) {
                     String refererHost = extractRefererHost(request);
-                    if (refererHost != null && LOCALBOX_MODULE_HOSTS.contains(refererHost) && !refererHost.equals(host)) {
+
+                    // Caricamento avviato direttamente dalla shell (https://localhost) -> lascia caricare l'iframe
+                    if (refererHost != null && isLocalShellHost(refererHost)) {
+                        return false;
+                    }
+
+                    // Click su pulsante/FAB interno verso un ALTRO modulo LocalBox:
+                    // intercetta e attiva l'iframe persistente corrispondente mantenendo ?lang=.
+                    boolean crossModuleByReferer =
+                        refererHost != null &&
+                        LOCALBOX_MODULE_HOSTS.contains(refererHost) &&
+                        !refererHost.equals(host);
+                    boolean crossModuleByActiveHost =
+                        refererHost == null &&
+                        request.hasGesture() &&
+                        activeModuleHost != null &&
+                        !activeModuleHost.equals(host);
+
+                    if (crossModuleByReferer || crossModuleByActiveHost) {
                         openInShell(view, rawUrl);
                         return true;
                     }
@@ -174,13 +207,12 @@ public class MainActivity extends BridgeActivity {
             }
 
             // Link esterni (Trenitalia, Google Maps, prenotazioni, social, ecc.)
-            // Apre nel browser di sistema o nell'app nativa dedicata su interazione utente o main frame.
             if (request.isForMainFrame() || request.hasGesture()) {
                 openExternalUri(uri);
                 return true;
             }
 
-            // Sub-frame embedded automatici di terze parti (es. widget) caricati senza click utente
+            // Sub-frame embedded automatici di terze parti caricati senza interazione utente
             return false;
         }
     }

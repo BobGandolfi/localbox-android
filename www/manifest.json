@@ -4,8 +4,8 @@
   "description": "LocalBox Baie del Levante - Sentieri, InfoPoint e futuro Hub.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#133B4D",
-  "theme_color": "#133B4D",
+  "background_color": "#F7F5EF",
+  "theme_color": "#8A9A5B",
   "icons": [
     {
       "src": "assets/icon-192.png",

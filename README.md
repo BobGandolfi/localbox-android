@@ -15,20 +15,19 @@ Il link sopra punta sempre alla release `latest`, aggiornata automaticamente ad 
 
 ## Architettura
 
-- **Shell web modulare (`www/`)**: HTML5, CSS3 e Vanilla JS zero-dipendenze con:
-  - Switcher sempre visibile e immediato tra **Sentieri** (`https://sentieri.localbox.app`) e **InfoPoint** (`https://infopoint.localbox.app`), con iframe persistenti per cambi istantanei senza perdere la posizione sulla mappa.
-  - Sincronizzazione lingua centralizzata (`?lang=it` / `?lang=en`) persistita in `localStorage`.
+- **Contenitore web invisibile a schermo intero (`www/`)**: HTML5, CSS3 e Vanilla JS zero-dipendenze senza barre superiori o controlli duplicati (`100vw / 100dvh` con rispetto delle sole `env(safe-area-inset-top)` / `env(safe-area-inset-bottom)`):
+  - Iframe persistenti per **Sentieri** (`https://sentieri.localbox.app`) e **InfoPoint** (`https://infopoint.localbox.app`), con switch guidato esclusivamente dai pulsanti/FAB già presenti dentro le web app e sincronizzazione automatica del parametro `?lang=`.
   - Slot già predisposto per il terzo modulo **Hub** (`https://hub.localbox.app`), attualmente disattivato (`enabled: false`).
-  - Gestione stato offline, timeout di caricamento e tasto fisico *Indietro* di Android.
+  - Gestione stato offline e tasto fisico *Indietro* di Android.
 - **Capacitor Android (`android/`)**:
   - `appId`: `app.localbox.baiedellevante`
   - `appName`: `LocalBox`
   - Permessi di rete (`INTERNET`, `ACCESS_NETWORK_STATE`) e geolocalizzazione (`ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`) per le mappe escursionistiche.
-  - Gestione coerente link interni/esterni in `MainActivity.java` (`LocalBoxWebViewClient`):
-    - I domini `sentieri.localbox.app`, `infopoint.localbox.app` e il futuro `hub.localbox.app` restano nella WebView dell'app (sincronizzando lo switcher anche sui pulsanti cross-modulo).
+  - Gestione coerente link interni/esterni in `MainActivity.java` (`LocalBoxWebViewClient` + `LocalBoxNative`):
+    - I domini `sentieri.localbox.app`, `infopoint.localbox.app` e il futuro `hub.localbox.app` restano nella WebView dell'app, intercettando i pulsanti cross-modulo per attivare l'iframe corrispondente con il parametro `?lang=` preservato.
     - I link esterni (es. Trenitalia, Google Maps, `tel:`, `mailto:`, `geo:`) si aprono regolarmente nel browser di sistema o nell'app nativa dedicata.
 - **Icona adattiva e Splash (`resources/`)**:
-  - Sorgenti vettoriali in `resources/source/` renderizzate in `resources/*.png` con margine di sicurezza conforme alle specifiche Android Adaptive Icon (safe zone `66dp / 108dp`) e convertite in tutte le densità Android (`mipmap-*`, `mipmap-anydpi-v26`, `drawable*`).
+  - Basati direttamente sul logo originale `resources/source/LocalBoxSentieriLogo.svg` (copiato da `Public Test Sentieri/images/LocalBoxSentieriLogo.svg`), adattato con margine di sicurezza Android Adaptive Icon (`66dp / 108dp`) e convertito in tutte le densità Android (`mipmap-*`, `mipmap-anydpi-v26`, `drawable*`).
 
 ## Attivazione futura del modulo Hub
 

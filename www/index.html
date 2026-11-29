@@ -3,67 +3,25 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#133B4D">
-  <meta name="description" content="LocalBox Baie del Levante - App Android per Sentieri, InfoPoint e futuro Hub.">
+  <meta name="theme-color" content="#8A9A5B">
+  <meta name="description" content="LocalBox Baie del Levante - App Android">
   <meta name="mobile-web-app-capable" content="yes">
   <title>LocalBox</title>
   <link rel="manifest" href="manifest.json">
-  <link rel="icon" type="image/svg+xml" href="assets/logo-mark.svg">
+  <link rel="icon" type="image/png" href="assets/icon-192.png">
   <link rel="stylesheet" href="css/shell.css">
 </head>
 <body>
-  <div class="app-shell">
-    <header class="shell-header">
-      <div class="shell-header-inner">
-        <div class="shell-brand" aria-hidden="true">
-          <img class="shell-brand-logo" src="assets/logo-mark.svg" alt="LocalBox">
-        </div>
-
-        <nav id="module-switcher" class="module-switcher" role="tablist" aria-label="Moduli LocalBox"></nav>
-
-        <div class="shell-controls">
-          <div id="lang-switcher" class="lang-switcher" role="group" aria-label="Seleziona lingua"></div>
-          <button id="reload-btn" class="icon-btn" type="button" aria-label="Ricarica modulo corrente" title="Ricarica">
-            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-              <path d="M20 12a8 8 0 1 1-2.34-5.66L20 8.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-              <polyline points="20 3.5 20 8.5 15 8.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </button>
-        </div>
+  <main id="module-stage" class="app-stage" aria-live="polite">
+    <div id="status-overlay" class="status-overlay" hidden>
+      <div class="status-card" role="alert">
+        <img class="status-logo" src="assets/icon-192.png" alt="LocalBox">
+        <h1 id="status-title" class="status-title">Connessione assente</h1>
+        <p id="status-body" class="status-body">Verifica la connessione dati o Wi-Fi per continuare.</p>
+        <button id="retry-btn" class="status-btn" type="button">Riprova</button>
       </div>
-
-      <div id="load-progress" class="load-progress" aria-hidden="true">
-        <div class="load-progress-bar"></div>
-      </div>
-    </header>
-
-    <main id="module-stage" class="module-stage">
-      <div id="loading-overlay" class="overlay" hidden>
-        <div class="loading-card" role="status" aria-live="polite">
-          <img class="loading-logo" src="assets/logo-mark.svg" alt="LocalBox">
-          <div class="spinner" aria-hidden="true"></div>
-          <p id="loading-text" class="loading-text">Caricamento...</p>
-        </div>
-      </div>
-
-      <div id="status-overlay" class="overlay" hidden>
-        <div class="status-card" role="alert">
-          <svg class="status-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-            <path d="M12 20h.01" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
-            <path d="M8.5 16.4a5 5 0 0 1 7 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-            <path d="M5 12.9a10 10 0 0 1 14 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-            <line x1="3" y1="3" x2="21" y2="21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-          </svg>
-          <h2 id="status-title" class="status-title">Connessione assente</h2>
-          <p id="status-body" class="status-body">Verifica la connessione per continuare.</p>
-          <div class="status-actions">
-            <button id="retry-btn" class="btn-primary" type="button">Riprova</button>
-            <button id="dismiss-btn" class="btn-secondary" type="button" hidden>Continua ad attendere</button>
-          </div>
-        </div>
-      </div>
-    </main>
-  </div>
+    </div>
+  </main>
 
   <script src="js/modules.config.js"></script>
   <script src="js/shell.js"></script>
