@@ -235,9 +235,14 @@
     rootStyle.setProperty('--lb-top-bg', topColor);
     rootStyle.setProperty('--lb-bottom-bg', bottomColor);
     rootStyle.setProperty('--lb-accent', topColor);
+    rootStyle.backgroundColor = topColor;
 
     if (doc.body) {
       doc.body.style.backgroundColor = topColor;
+    }
+
+    if (dom.stage) {
+      dom.stage.style.backgroundColor = topColor;
     }
 
     if (dom.themeColorMeta) {
@@ -261,6 +266,27 @@
         // Ignora su browser desktop.
       }
     }
+    if (capPlugins && capPlugins.SystemBars && typeof capPlugins.SystemBars.setStyle === 'function') {
+      try {
+        capPlugins.SystemBars.setStyle({ style: mod.statusBarStyle || 'DARK' });
+      } catch (_err) {
+        // Ignora se SystemBars non e disponibile.
+      }
+    }
+  }
+
+  function applyThemeForHost(rawHost) {
+    if (!rawHost || typeof rawHost !== 'string') {
+      return false;
+    }
+    var targetHost = rawHost.trim().toLowerCase();
+    for (var i = 0; i < enabledModules.length; i++) {
+      if (getModuleHost(enabledModules[i]) === targetHost) {
+        updateSystemBars(enabledModules[i]);
+        return true;
+      }
+    }
+    return false;
   }
 
   function showOfflineOverlay() {
@@ -553,6 +579,7 @@
     openInternalUrl: openInternalUrl,
     syncFromFrameUrl: openInternalUrl,
     switchModule: switchModule,
+    applyThemeForHost: applyThemeForHost,
     handleHardwareBack: handleHardwareBack,
     getState: function () {
       return {

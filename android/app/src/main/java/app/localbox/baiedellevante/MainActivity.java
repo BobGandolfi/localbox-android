@@ -9,17 +9,16 @@ import android.os.Bundle;
 import android.os.Message;
 import android.util.Log;
 import android.view.View;
+import android.view.ViewParent;
 import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import androidx.core.graphics.Insets;
-import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
-import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
@@ -66,7 +65,8 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        configureSystemBarsAndInsets();
+        // Nessun OnApplyWindowInsetsListener duplicato: Capacitor 8 SystemBars gestisce
+        // gia in modo nativo gli inset e li espone 1:1 in CSS (env(safe-area-inset-*)).
         applySystemBarColors(COLOR_SENTIERI, COLOR_SENTIERI);
 
         Bridge activeBridge = getBridge();
@@ -90,42 +90,6 @@ public class MainActivity extends BridgeActivity {
         applySystemBarColors(currentTopColorHex, currentBottomColorHex);
     }
 
-    private void configureSystemBarsAndInsets() {
-        Window window = getWindow();
-        if (window == null) {
-            return;
-        }
-
-        WindowCompat.setDecorFitsSystemWindows(window, false);
-
-        View contentView = findViewById(android.R.id.content);
-        if (contentView != null) {
-            ViewCompat.setOnApplyWindowInsetsListener(
-                contentView,
-                (view, windowInsets) -> {
-                    Insets statusCutout = windowInsets.getInsets(
-                        WindowInsetsCompat.Type.statusBars() | WindowInsetsCompat.Type.displayCutout()
-                    );
-                    Insets tappable = windowInsets.getInsets(WindowInsetsCompat.Type.tappableElement());
-                    Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
-
-                    // Su gesture navigation (tappable.bottom == 0) la mappa scende pulita
-                    // fino al bordo inferiore; su 3-button nav o tastiera riserva lo spazio esatto.
-                    int bottomInset = Math.max(tappable.bottom, ime.bottom);
-                    view.setPadding(statusCutout.left, statusCutout.top, statusCutout.right, bottomInset);
-
-                    return new WindowInsetsCompat.Builder(windowInsets)
-                        .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.NONE)
-                        .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.NONE)
-                        .setInsets(WindowInsetsCompat.Type.tappableElement(), Insets.NONE)
-                        .setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
-                        .build();
-                }
-            );
-            ViewCompat.requestApplyInsets(contentView);
-        }
-    }
-
     private String getColorForHost(String host) {
         if ("infopoint.localbox.app".equals(host)) {
             return COLOR_INFOPOINT;
@@ -134,6 +98,23 @@ public class MainActivity extends BridgeActivity {
             return COLOR_HUB;
         }
         return COLOR_SENTIERI;
+    }
+
+    private void syncNativeAndWebThemeForHost(WebView webView, String host) {
+        if (host == null || !LOCALBOX_MODULE_HOSTS.contains(host)) {
+            return;
+        }
+        String moduleColor = getColorForHost(host);
+        activeModuleHost = host;
+        applySystemBarColors(moduleColor, moduleColor);
+
+        if (webView != null) {
+            String js =
+                "window.LocalBoxShell && window.LocalBoxShell.applyThemeForHost(" +
+                JSONObject.quote(host) +
+                ");";
+            webView.post(() -> webView.evaluateJavascript(js, null));
+        }
     }
 
     @SuppressWarnings("deprecation")
@@ -162,9 +143,7 @@ public class MainActivity extends BridgeActivity {
 
             window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
 
-            // Su Android 7-14 colora direttamente Status Bar e Navigation Bar;
-            // su Android 15/16 edge-to-edge il colore di sfondo di decorView/contentView
-            // riempie senza stacchi le aree dietro status bar e navigation bar.
+            // Android 7-14: colora direttamente Status Bar e Navigation Bar
             window.setStatusBarColor(topColor);
             window.setNavigationBarColor(bottomColor);
 
@@ -178,7 +157,7 @@ public class MainActivity extends BridgeActivity {
                 decorView.setBackgroundColor(topColor);
                 WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, decorView);
                 if (controller != null) {
-                    // Icone di sistema bianche/chiare su sfondi saturi (verde oliva / azzurro)
+                    // Icone di sistema bianche/chiare ad alto contrasto su verde oliva e azzurro
                     controller.setAppearanceLightStatusBars(false);
                     controller.setAppearanceLightNavigationBars(false);
                 }
@@ -189,9 +168,16 @@ public class MainActivity extends BridgeActivity {
                 contentView.setBackgroundColor(topColor);
             }
 
+            // Aggiorna l'intera gerarchia di contenitori fino a decorView per Android 15/16 edge-to-edge
             Bridge activeBridge = getBridge();
             if (activeBridge != null && activeBridge.getWebView() != null) {
-                activeBridge.getWebView().setBackgroundColor(topColor);
+                WebView webView = activeBridge.getWebView();
+                webView.setBackgroundColor(topColor);
+                ViewParent parent = webView.getParent();
+                while (parent instanceof View) {
+                    ((View) parent).setBackgroundColor(topColor);
+                    parent = parent.getParent();
+                }
             }
         });
     }
@@ -335,15 +321,25 @@ public class MainActivity extends BridgeActivity {
         return null;
     }
 
-    private String extractRefererHost(WebResourceRequest request) {
+    private String getHeaderIgnoreCase(WebResourceRequest request, String headerName) {
         Map<String, String> headers = request.getRequestHeaders();
         if (headers == null || headers.isEmpty()) {
             return null;
         }
-        String referer = headers.get("Referer");
-        if (referer == null) {
-            referer = headers.get("referer");
+        String direct = headers.get(headerName);
+        if (direct != null) {
+            return direct;
         }
+        for (Map.Entry<String, String> entry : headers.entrySet()) {
+            if (entry.getKey() != null && entry.getKey().equalsIgnoreCase(headerName)) {
+                return entry.getValue();
+            }
+        }
+        return null;
+    }
+
+    private String extractRefererHost(WebResourceRequest request) {
+        String referer = getHeaderIgnoreCase(request, "Referer");
         if (referer == null || referer.isEmpty()) {
             return null;
         }
@@ -371,6 +367,21 @@ public class MainActivity extends BridgeActivity {
         if (view == null || rawUrl == null || rawUrl.isEmpty()) {
             return;
         }
+
+        // Aggiorna immediatamente lato nativo i colori del modulo di destinazione
+        // su entrambi i sensi di marcia (Sentieri <-> InfoPoint <-> futuro Hub).
+        try {
+            Uri targetUri = Uri.parse(rawUrl);
+            String targetHost = targetUri.getHost() != null ? targetUri.getHost().toLowerCase(Locale.ROOT) : "";
+            if (LOCALBOX_MODULE_HOSTS.contains(targetHost)) {
+                activeModuleHost = targetHost;
+                String moduleColor = getColorForHost(targetHost);
+                applySystemBarColors(moduleColor, moduleColor);
+            }
+        } catch (Exception ex) {
+            // Ignora errori di parsing URI
+        }
+
         String js =
             "window.LocalBoxShell && window.LocalBoxShell.openInternalUrl(" +
             JSONObject.quote(rawUrl) +
@@ -454,6 +465,25 @@ public class MainActivity extends BridgeActivity {
         }
 
         @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            if (request != null && request.getUrl() != null) {
+                Uri uri = request.getUrl();
+                String host = uri.getHost() != null ? uri.getHost().toLowerCase(Locale.ROOT) : "";
+                if (LOCALBOX_MODULE_HOSTS.contains(host)) {
+                    String dest = getHeaderIgnoreCase(request, "Sec-Fetch-Dest");
+                    boolean isFrameDocument = "iframe".equalsIgnoreCase(dest) || "document".equalsIgnoreCase(dest);
+                    if (isFrameDocument) {
+                        String expectedColor = getColorForHost(host);
+                        if (!host.equals(activeModuleHost) || !expectedColor.equalsIgnoreCase(currentTopColorHex)) {
+                            syncNativeAndWebThemeForHost(view, host);
+                        }
+                    }
+                }
+            }
+            return super.shouldInterceptRequest(view, request);
+        }
+
+        @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             if (request == null || request.getUrl() == null) {
                 return false;
@@ -499,11 +529,12 @@ public class MainActivity extends BridgeActivity {
 
                     // Consente il caricamento solo quando avviato dalla shell stessa (https://localhost)
                     if (isInitiatedByShell(host, refererHost, false)) {
+                        syncNativeAndWebThemeForHost(view, host);
                         return false;
                     }
 
-                    // Qualsiasi cambio verso un modulo diverso da quello attivo (anche via window.location.assign
-                    // senza Referer o hasGesture) viene intercettato e instradato all'iframe persistente corretto.
+                    // Qualsiasi cambio verso un modulo diverso da quello attivo (in entrambi i sensi
+                    // Sentieri <-> InfoPoint <-> futuro Hub) viene intercettato e instradato alla shell.
                     boolean crossModuleByReferer =
                         refererHost != null &&
                         LOCALBOX_MODULE_HOSTS.contains(refererHost) &&
@@ -515,6 +546,8 @@ public class MainActivity extends BridgeActivity {
                         openInShell(view, rawUrl);
                         return true;
                     }
+
+                    syncNativeAndWebThemeForHost(view, host);
                 }
 
                 return false;

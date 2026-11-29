@@ -31,6 +31,10 @@
       "backgroundColor": "#8A9A5B",
       "style": "DARK",
       "overlaysWebView": false
+    },
+    "SystemBars": {
+      "insetsHandling": "css",
+      "style": "DARK"
     }
   }
 }
